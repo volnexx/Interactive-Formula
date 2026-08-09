@@ -1,0 +1,20 @@
+{
+  "name": "interactive-formulas",
+  "version": "0.1.6",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node esbuild.config.mjs production",
+    "dev": "node esbuild.config.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "esbuild tests/parser.test.ts --bundle --platform=node --format=esm --outfile=/tmp/interactive-formulas-parser-test.mjs && node --test /tmp/interactive-formulas-parser-test.mjs"
+  },
+  "devDependencies": {
+    "@codemirror/state": "6.5.0",
+    "@codemirror/view": "6.38.6",
+    "@types/node": "^24.1.0",
+    "esbuild": "^0.25.8",
+    "obsidian": "1.13.1",
+    "typescript": "^5.8.3"
+  }
+}
