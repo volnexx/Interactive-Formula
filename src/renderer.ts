@@ -1,4 +1,6 @@
+import { renderMath } from "obsidian";
 import {
+  expressionToLatex,
   formatNumber,
   FormulaSyntaxError,
   parseFormulaBlock,
@@ -16,6 +18,9 @@ export class FormulaRenderer {
   private presentation: FormulaPresentation | null = null;
   private values: Record<string, number> = {};
   private visualElement: HTMLElement | null = null;
+  private formulaElement: HTMLElement | null = null;
+  private defaultFormulaLatex = "";
+  private dimmedElements: HTMLElement[] = [];
   private readonly valueOutputs = new Map<string, HTMLOutputElement>();
 
   constructor(
@@ -46,6 +51,7 @@ export class FormulaRenderer {
   }
 
   destroy(): void {
+    this.endInspection();
     this.abortController.abort();
     this.valueOutputs.clear();
     this.container.replaceChildren();
@@ -60,6 +66,15 @@ export class FormulaRenderer {
     root.className = "ifm-root";
     root.setAttribute("aria-label", this.presentation.title);
     this.container.appendChild(root);
+
+    const expressionLatex = expressionToLatex(this.parsed.expression);
+    const formulaLatex = this.presentation.resultSymbolLatex
+      ? `${this.presentation.resultSymbolLatex}=${expressionLatex}`
+      : expressionLatex;
+    this.defaultFormulaLatex = formulaLatex;
+    this.formulaElement = renderMath(formulaLatex, true);
+    this.formulaElement.classList.add("ifm-formula");
+    root.appendChild(this.formulaElement);
 
     if (this.presentation.kind) {
       this.visualElement = document.createElement("div");
@@ -130,9 +145,53 @@ export class FormulaRenderer {
         this.presentation.kind,
         this.visualElement,
         this.values,
-        this.parsed.ranges
+        this.parsed.ranges,
+        {
+          onInspect: (latex, region) => this.beginInspection(latex, region),
+          onInspectEnd: () => this.endInspection()
+        }
       );
     }
+  }
+
+  private beginInspection(latex: string, region: SVGElement): void {
+    this.endInspection();
+    this.replaceFormula(latex);
+    region.classList.add("ifm-cylinder-region-active");
+    this.container.classList.add("ifm-inspecting");
+
+    let current: HTMLElement | null = this.container;
+    while (current && current !== current.ownerDocument.body) {
+      const parent: HTMLElement | null = current.parentElement;
+      if (!parent) break;
+      for (const sibling of Array.from(parent.children)) {
+        if (sibling !== current && sibling instanceof HTMLElement) {
+          sibling.classList.add("ifm-inspection-dimmed");
+          this.dimmedElements.push(sibling);
+        }
+      }
+      current = parent;
+    }
+  }
+
+  private endInspection(): void {
+    this.replaceFormula(this.defaultFormulaLatex);
+    this.container.classList.remove("ifm-inspecting");
+    this.container
+      .querySelectorAll(".ifm-cylinder-region-active")
+      .forEach((element) => element.classList.remove("ifm-cylinder-region-active"));
+    for (const element of this.dimmedElements) {
+      element.classList.remove("ifm-inspection-dimmed");
+    }
+    this.dimmedElements = [];
+  }
+
+  private replaceFormula(latex: string): void {
+    if (!this.formulaElement || !latex) return;
+    const replacement = renderMath(latex, true);
+    replacement.classList.add("ifm-formula");
+    this.formulaElement.replaceWith(replacement);
+    this.formulaElement = replacement;
   }
 
   private renderError(error: unknown): void {

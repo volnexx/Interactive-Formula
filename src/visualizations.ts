@@ -21,6 +21,11 @@ export interface FittedDimensions {
   height: number;
 }
 
+export interface VisualizationInteraction {
+  onInspect?: (latex: string, region: SVGElement) => void;
+  onInspectEnd?: () => void;
+}
+
 type Values = Readonly<Record<string, number>>;
 type Ranges = ReadonlyMap<string, VariableRange>;
 
@@ -111,16 +116,17 @@ export function renderVisualization(
   kind: VisualizationKind,
   container: HTMLElement,
   values: Values,
-  ranges: Ranges
+  ranges: Ranges,
+  interaction?: VisualizationInteraction
 ): void {
   container.replaceChildren();
 
   switch (kind) {
     case "cylinder-lateral-diameter":
-      renderCylinder(container, values, ranges, false);
+      renderCylinder(container, values, ranges, false, interaction);
       break;
     case "cylinder-lateral-radius":
-      renderCylinder(container, values, ranges, true);
+      renderCylinder(container, values, ranges, true, interaction);
       break;
     case "circle-area":
     case "circle-circumference":
@@ -141,7 +147,8 @@ function renderCylinder(
   container: HTMLElement,
   values: Values,
   ranges: Ranges,
-  usesRadius: boolean
+  usesRadius: boolean,
+  interaction?: VisualizationInteraction
 ): void {
   const document = container.ownerDocument;
   const grid = document.createElement("div");
@@ -178,7 +185,7 @@ function renderCylinder(
   const bottomY = topY + cylinderHeight;
   const capYRadius = Math.max(3, Math.min(18, cylinderWidth * 0.12));
 
-  appendSvg(cylinderSvg, "ellipse", "ifm-shape-visible", {
+  const top = appendSvg(cylinderSvg, "ellipse", "ifm-shape-visible ifm-cylinder-region", {
     cx: centerX,
     cy: topY,
     rx: cylinderWidth / 2,
@@ -201,6 +208,46 @@ function renderCylinder(
   });
   appendSvg(cylinderSvg, "path", "ifm-shape-visible", {
     d: `M ${left} ${bottomY} A ${cylinderWidth / 2} ${capYRadius} 0 0 0 ${right} ${bottomY}`
+  });
+
+  if (interaction?.onInspect && interaction.onInspectEnd) {
+    const baseFormula = usesRadius
+      ? "S_{\\text{осн}}=\\pi r^{2}"
+      : "S_{\\text{осн}}=\\frac{\\pi d^{2}}{4}";
+    const lateralFormula = usesRadius
+      ? "S_{\\text{бок}}=2\\pi rh"
+      : "S_{\\text{бок}}=\\pi dh";
+
+    bindInspection(top, baseFormula, interaction);
+
+    const side = appendSvg(cylinderSvg, "rect", "ifm-cylinder-hit ifm-cylinder-side-hit", {
+      x: left,
+      y: topY + capYRadius * 0.55,
+      width: cylinderWidth,
+      height: Math.max(3, cylinderHeight - capYRadius * 0.55)
+    });
+    bindInspection(side, lateralFormula, interaction);
+
+    const bottom = appendSvg(cylinderSvg, "ellipse", "ifm-cylinder-hit ifm-cylinder-base-hit", {
+      cx: centerX,
+      cy: bottomY,
+      rx: cylinderWidth / 2,
+      ry: capYRadius
+    });
+    bindInspection(bottom, baseFormula, interaction);
+  }
+}
+
+function bindInspection(
+  region: SVGElement,
+  latex: string,
+  interaction: VisualizationInteraction
+): void {
+  region.addEventListener("pointerenter", () => {
+    interaction.onInspect?.(latex, region);
+  });
+  region.addEventListener("pointerleave", () => {
+    interaction.onInspectEnd?.();
   });
 }
 

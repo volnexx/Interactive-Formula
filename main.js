@@ -23,7 +23,7 @@ __export(main_exports, {
   default: () => InteractiveFormulasPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian = require("obsidian");
+var import_obsidian2 = require("obsidian");
 
 // src/formula-blocks.ts
 function findFormulaBlocks(text) {
@@ -74,6 +74,9 @@ function splitLines(text) {
 // src/live-preview.ts
 var import_state = require("@codemirror/state");
 var import_view = require("@codemirror/view");
+
+// src/renderer.ts
+var import_obsidian = require("obsidian");
 
 // src/parser.ts
 var FUNCTION_ALIASES = {
@@ -130,6 +133,9 @@ function parseExpression(source) {
   const tokens = insertImplicitMultiplication(tokenize(source));
   const parser = new ExpressionParser(tokens);
   return parser.parse();
+}
+function expressionToLatex(node) {
+  return latexFor(node, 0);
 }
 function normalizeFormulaSignature(source) {
   return source.toLowerCase().replaceAll("\u03C0", "p").replaceAll("pi", "p").replaceAll("\xB2", "^2").replaceAll("\xB3", "^3").replace(/[×·*\s]/g, "").replace(/^\((.+)\)$/, "$1");
@@ -400,6 +406,65 @@ function snapToStep(value, min, step) {
   const snapped = min + Math.round((value - min) / step) * step;
   return Number(snapped.toFixed(12));
 }
+function latexFor(node, parentPrecedence) {
+  const precedence = nodePrecedence(node);
+  let result;
+  switch (node.kind) {
+    case "number":
+      result = formatNumber(node.value, 8).replace(",", "{,}");
+      break;
+    case "variable":
+      result = node.name;
+      break;
+    case "constant":
+      result = node.name === "pi" ? "\\pi" : "e";
+      break;
+    case "unary":
+      result = `${node.operator}${latexFor(node.operand, precedence)}`;
+      break;
+    case "binary":
+      if (node.operator === "/") {
+        result = `\\frac{${latexFor(node.left, 0)}}{${latexFor(
+          node.right,
+          0
+        )}}`;
+      } else if (node.operator === "^") {
+        result = `${latexFor(node.left, precedence)}^{${latexFor(
+          node.right,
+          0
+        )}}`;
+      } else {
+        const operator = node.operator === "*" ? "\\," : node.operator === "-" ? "-" : "+";
+        result = `${latexFor(node.left, precedence)}${operator}${latexFor(
+          node.right,
+          precedence + (node.operator === "-" ? 1 : 0)
+        )}`;
+      }
+      break;
+    case "call": {
+      const argument = latexFor(node.argument, 0);
+      if (node.name === "sqrt") {
+        result = `\\sqrt{${argument}}`;
+      } else if (node.name === "abs") {
+        result = `\\left|${argument}\\right|`;
+      } else {
+        const functionName = node.name === "tan" ? "operatorname{tg}" : node.name === "cot" ? "operatorname{ctg}" : node.name;
+        result = `\\${functionName}\\left(${argument}\\right)`;
+      }
+      break;
+    }
+  }
+  return precedence < parentPrecedence ? `\\left(${result}\\right)` : result;
+}
+function nodePrecedence(node) {
+  if (node.kind === "binary") {
+    if (node.operator === "+" || node.operator === "-") return 1;
+    if (node.operator === "*" || node.operator === "/") return 2;
+    return 4;
+  }
+  if (node.kind === "unary") return 3;
+  return 5;
+}
 
 // src/visualizations.ts
 var SVG_NAMESPACE = "http://www.w3.org/2000/svg";
@@ -467,14 +532,14 @@ function findFormulaPresentation(source) {
     resultSymbolLatex: null
   };
 }
-function renderVisualization(kind, container, values, ranges) {
+function renderVisualization(kind, container, values, ranges, interaction) {
   container.replaceChildren();
   switch (kind) {
     case "cylinder-lateral-diameter":
-      renderCylinder(container, values, ranges, false);
+      renderCylinder(container, values, ranges, false, interaction);
       break;
     case "cylinder-lateral-radius":
-      renderCylinder(container, values, ranges, true);
+      renderCylinder(container, values, ranges, true, interaction);
       break;
     case "circle-area":
     case "circle-circumference":
@@ -490,7 +555,7 @@ function renderVisualization(kind, container, values, ranges) {
       break;
   }
 }
-function renderCylinder(container, values, ranges, usesRadius) {
+function renderCylinder(container, values, ranges, usesRadius, interaction) {
   var _a, _b;
   const document = container.ownerDocument;
   const grid = document.createElement("div");
@@ -524,7 +589,7 @@ function renderCylinder(container, values, ranges, usesRadius) {
   const right = centerX + cylinderWidth / 2;
   const bottomY = topY + cylinderHeight;
   const capYRadius = Math.max(3, Math.min(18, cylinderWidth * 0.12));
-  appendSvg(cylinderSvg, "ellipse", "ifm-shape-visible", {
+  const top = appendSvg(cylinderSvg, "ellipse", "ifm-shape-visible ifm-cylinder-region", {
     cx: centerX,
     cy: topY,
     rx: cylinderWidth / 2,
@@ -547,6 +612,35 @@ function renderCylinder(container, values, ranges, usesRadius) {
   });
   appendSvg(cylinderSvg, "path", "ifm-shape-visible", {
     d: `M ${left} ${bottomY} A ${cylinderWidth / 2} ${capYRadius} 0 0 0 ${right} ${bottomY}`
+  });
+  if ((interaction == null ? void 0 : interaction.onInspect) && interaction.onInspectEnd) {
+    const baseFormula = usesRadius ? "S_{\\text{\u043E\u0441\u043D}}=\\pi r^{2}" : "S_{\\text{\u043E\u0441\u043D}}=\\frac{\\pi d^{2}}{4}";
+    const lateralFormula = usesRadius ? "S_{\\text{\u0431\u043E\u043A}}=2\\pi rh" : "S_{\\text{\u0431\u043E\u043A}}=\\pi dh";
+    bindInspection(top, baseFormula, interaction);
+    const side = appendSvg(cylinderSvg, "rect", "ifm-cylinder-hit ifm-cylinder-side-hit", {
+      x: left,
+      y: topY + capYRadius * 0.55,
+      width: cylinderWidth,
+      height: Math.max(3, cylinderHeight - capYRadius * 0.55)
+    });
+    bindInspection(side, lateralFormula, interaction);
+    const bottom = appendSvg(cylinderSvg, "ellipse", "ifm-cylinder-hit ifm-cylinder-base-hit", {
+      cx: centerX,
+      cy: bottomY,
+      rx: cylinderWidth / 2,
+      ry: capYRadius
+    });
+    bindInspection(bottom, baseFormula, interaction);
+  }
+}
+function bindInspection(region, latex, interaction) {
+  region.addEventListener("pointerenter", () => {
+    var _a;
+    (_a = interaction.onInspect) == null ? void 0 : _a.call(interaction, latex, region);
+  });
+  region.addEventListener("pointerleave", () => {
+    var _a;
+    (_a = interaction.onInspectEnd) == null ? void 0 : _a.call(interaction);
   });
 }
 function renderCircle(container, values, ranges) {
@@ -702,6 +796,9 @@ var FormulaRenderer = class {
     this.presentation = null;
     this.values = {};
     this.visualElement = null;
+    this.formulaElement = null;
+    this.defaultFormulaLatex = "";
+    this.dimmedElements = [];
     this.valueOutputs = /* @__PURE__ */ new Map();
   }
   mount() {
@@ -728,6 +825,7 @@ var FormulaRenderer = class {
     }
   }
   destroy() {
+    this.endInspection();
     this.abortController.abort();
     this.valueOutputs.clear();
     this.container.replaceChildren();
@@ -740,6 +838,12 @@ var FormulaRenderer = class {
     root.className = "ifm-root";
     root.setAttribute("aria-label", this.presentation.title);
     this.container.appendChild(root);
+    const expressionLatex = expressionToLatex(this.parsed.expression);
+    const formulaLatex = this.presentation.resultSymbolLatex ? `${this.presentation.resultSymbolLatex}=${expressionLatex}` : expressionLatex;
+    this.defaultFormulaLatex = formulaLatex;
+    this.formulaElement = (0, import_obsidian.renderMath)(formulaLatex, true);
+    this.formulaElement.classList.add("ifm-formula");
+    root.appendChild(this.formulaElement);
     if (this.presentation.kind) {
       this.visualElement = document.createElement("div");
       this.visualElement.className = "ifm-visual";
@@ -800,9 +904,47 @@ var FormulaRenderer = class {
         this.presentation.kind,
         this.visualElement,
         this.values,
-        this.parsed.ranges
+        this.parsed.ranges,
+        {
+          onInspect: (latex, region) => this.beginInspection(latex, region),
+          onInspectEnd: () => this.endInspection()
+        }
       );
     }
+  }
+  beginInspection(latex, region) {
+    this.endInspection();
+    this.replaceFormula(latex);
+    region.classList.add("ifm-cylinder-region-active");
+    this.container.classList.add("ifm-inspecting");
+    let current = this.container;
+    while (current && current !== current.ownerDocument.body) {
+      const parent = current.parentElement;
+      if (!parent) break;
+      for (const sibling of Array.from(parent.children)) {
+        if (sibling !== current && sibling instanceof HTMLElement) {
+          sibling.classList.add("ifm-inspection-dimmed");
+          this.dimmedElements.push(sibling);
+        }
+      }
+      current = parent;
+    }
+  }
+  endInspection() {
+    this.replaceFormula(this.defaultFormulaLatex);
+    this.container.classList.remove("ifm-inspecting");
+    this.container.querySelectorAll(".ifm-cylinder-region-active").forEach((element) => element.classList.remove("ifm-cylinder-region-active"));
+    for (const element of this.dimmedElements) {
+      element.classList.remove("ifm-inspection-dimmed");
+    }
+    this.dimmedElements = [];
+  }
+  replaceFormula(latex) {
+    if (!this.formulaElement || !latex) return;
+    const replacement = (0, import_obsidian.renderMath)(latex, true);
+    replacement.classList.add("ifm-formula");
+    this.formulaElement.replaceWith(replacement);
+    this.formulaElement = replacement;
   }
   renderError(error) {
     const document = this.container.ownerDocument;
@@ -912,7 +1054,7 @@ function getBlockLines(state, block) {
 }
 
 // src/main.ts
-var InteractiveFormulasPlugin = class extends import_obsidian.Plugin {
+var InteractiveFormulasPlugin = class extends import_obsidian2.Plugin {
   async onload() {
     this.registerMarkdownPostProcessor((element, context) => {
       renderFormulaParagraphs(element, context);
@@ -948,7 +1090,7 @@ function renderFormulaParagraphs(element, context) {
 function normalizeRenderedText(text) {
   return text.replace(/\s+/g, " ").trim();
 }
-var FormulaRenderChild = class extends import_obsidian.MarkdownRenderChild {
+var FormulaRenderChild = class extends import_obsidian2.MarkdownRenderChild {
   constructor(container, source) {
     super(container);
     this.source = source;

@@ -11,6 +11,18 @@
   color: var(--text-normal);
 }
 
+.ifm-formula {
+  margin: 0 0 var(--size-4-3);
+  color: var(--text-normal);
+  text-align: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.ifm-formula mjx-container {
+  margin: 0 !important;
+}
+
 .ifm-controls {
   display: flex;
   flex-direction: column;
@@ -78,6 +90,59 @@
 .ifm-shape-visible {
   stroke: var(--interactive-accent);
   stroke-width: 2;
+}
+
+.ifm-cylinder-region,
+.ifm-cylinder-hit {
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.ifm-cylinder-region {
+  fill: transparent;
+  transition: fill 140ms ease, filter 140ms ease;
+}
+
+.ifm-cylinder-hit {
+  fill: transparent;
+  stroke: transparent;
+  transition: fill 140ms ease, filter 140ms ease;
+}
+
+.ifm-cylinder-side-hit.ifm-cylinder-region-active {
+  fill: color-mix(in srgb, var(--interactive-accent) 13%, transparent);
+}
+
+.ifm-cylinder-base-hit.ifm-cylinder-region-active,
+.ifm-cylinder-region.ifm-cylinder-region-active {
+  fill: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+  stroke: var(--interactive-accent);
+  stroke-width: 2;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--interactive-accent) 45%, transparent));
+}
+
+.ifm-inspecting .ifm-formula {
+  position: relative;
+  z-index: 2;
+}
+
+.ifm-inspecting .ifm-control {
+  opacity: 0.16;
+  transition: opacity 140ms ease;
+}
+
+.ifm-inspecting .ifm-svg > :not(.ifm-cylinder-region-active) {
+  opacity: 0.16;
+  transition: opacity 140ms ease;
+}
+
+.ifm-inspecting .ifm-svg > .ifm-cylinder-region-active {
+  opacity: 1;
+}
+
+.ifm-inspection-dimmed {
+  opacity: 0.14 !important;
+  transition: opacity 140ms ease !important;
 }
 
 .ifm-shape-hidden {
